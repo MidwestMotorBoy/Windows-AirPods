@@ -54,6 +54,7 @@ public sealed class TrayApp : ApplicationContext
         _snooze.Click += (_, _) => ToggleSnooze();
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Settings...", null, (_, _) => ShowSettings());
+        menu.Items.Add("Pair AirPods with Windows...", null, (_, _) => OpenBluetoothSettings());
         menu.Items.Add("Run diagnostics", null, (_, _) => RunDiagnostics());
         menu.Items.Add("Open log", null, (_, _) => Open(AppSettings.LogPath));
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
@@ -153,6 +154,13 @@ public sealed class TrayApp : ApplicationContext
         {
             var outputs = string.Join("; ", BluetoothAudioLink.AllOutputs().Select(o => $"{o.Name} [{o.State}]"));
             Log($"No audio device named like \"{_settings.DeviceNameContains}\". Windows has: {outputs}");
+            if (!_pairHintShown)
+            {
+                _pairHintShown = true;
+                Balloon("Pair your AirPods with Windows first",
+                    "AirBridge switches AirPods that Windows already knows. Click to open Bluetooth settings, then Add device with the case open and its button held.",
+                    OpenBluetoothSettings);
+            }
             return;
         }
 
@@ -239,6 +247,10 @@ public sealed class TrayApp : ApplicationContext
     }
 
     private SettingsForm? _settingsForm;
+    private bool _pairHintShown;
+
+    private static void OpenBluetoothSettings() =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:bluetooth") { UseShellExecute = true });
 
     private void ShowSettings()
     {
