@@ -317,7 +317,7 @@ public class Scenarios
     }
 
     [Fact]
-    public void Idle_pc_releases_them_after_ten_minutes()
+    public void Pc_lets_go_a_minute_after_its_audio_stops_even_while_you_use_it()
     {
         var w = new World().WearBoth();
         w.Run(30);
@@ -325,8 +325,40 @@ public class Scenarios
         w.PlayVideo();
         w.Run(3);
         w.SetMediaPlaying(false);
-        Assert.False(Released(w.Run(TimeSpan.FromMinutes(9))));
-        Assert.True(Released(w.Run(TimeSpan.FromMinutes(2))));
+        for (int k = 0; k < 5; k++) { w.UserTouchesPc(); Assert.False(Released(w.Run(10))); }
+        w.UserTouchesPc();
+        Assert.True(Released(w.Run(15)));
+    }
+
+    [Fact]
+    public void Airpods_reconnecting_to_the_pc_on_their_own_are_let_go_quickly()
+    {
+        var w = new World().WearBoth();
+        w.Run(30);
+        w.Connected = true; // Windows / the AirPods reconnected by themselves; nothing on the PC asked
+        Assert.False(Released(w.Run(3)));
+        Assert.True(Released(w.Run(5)));
+    }
+
+    [Fact]
+    public void Self_reconnect_is_kept_if_the_pc_starts_playing()
+    {
+        var w = new World().WearBoth();
+        w.Run(30);
+        w.Connected = true;
+        w.UserTouchesPc();
+        w.PlayVideo();
+        Assert.False(Released(w.Run(30)));
+    }
+
+    [Fact]
+    public void Manual_connect_is_not_released_for_quiet()
+    {
+        var w = new World().WearBoth();
+        w.Run(30);
+        w.Engine.RequestClaim();
+        w.Run(1);
+        Assert.False(Released(w.Run(TimeSpan.FromMinutes(5))));
     }
 
     [Fact]

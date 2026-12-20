@@ -57,7 +57,9 @@ public sealed class SwitchEngine
     private DateTimeOffset? _yieldedAt;
     private DateTimeOffset? _lastClaimAttempt;
     private DateTimeOffset? _lockedSince;
-    private DateTimeOffset _lastBusyAt = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastAudioAt = DateTimeOffset.MinValue;
+    private DateTimeOffset? _unrequestedSince;
+    private DateTimeOffset? _manualHoldUntil;
     private DateTimeOffset? _pausedByUsAt;
     private DateTimeOffset? _snoozeUntil;
     private bool _manualClaim;
@@ -89,8 +91,11 @@ public sealed class SwitchEngine
         TrackWear(i);
         TrackConnection(i, actions);
         _lockedSince = i.SessionLocked ? _lockedSince ?? now : null;
-        if (i.Demand.Level >= DemandLevel.Media || i.SinceUserInput < TimeSpan.FromSeconds(5))
-            _lastBusyAt = now;
+        if (i.Demand.Level >= DemandLevel.Media)
+        {
+            _lastAudioAt = now;
+            _unrequestedSince = null; // the PC does need them after all
+        }
 
         // ----- Manual commands win over everything -----
         if (_manualRelease)
@@ -109,6 +114,7 @@ public sealed class SwitchEngine
             if (!i.ConnectedToPc)
             {
                 _yieldedAt = null;
+                _manualHoldUntil = now + TimeSpan.FromMinutes(10); // you asked for them: don't let go just because it's quiet
                 return Claim(actions, now, "You chose Connect now");
             }
         }
@@ -191,6 +197,10 @@ public sealed class SwitchEngine
         }
         if (!_wasConnected && i.ConnectedToPc)
         {
+            // Did we ask for this? If not, the AirPods or Windows reconnected on their own.
+            bool requested = _lastClaimAttempt is { } c && now - c < TimeSpan.FromSeconds(30);
+            _unrequestedSince = requested || i.Demand.Level >= DemandLevel.Media ? null : now;
+            _lastAudioAt = now; // the quiet timer starts at connect
             _lastClaimAttempt = null;
             _putOnAt = null;
             if (_s.GuardSpeakers)
@@ -295,8 +305,13 @@ public sealed class SwitchEngine
             return "AirPods have been out of your ears";
         if (_lockedSince is { } l && now - l >= _s.ReleaseWhenLockedAfter && i.Demand.Level < DemandLevel.Media)
             return "PC is locked";
-        if (now - _lastBusyAt >= _s.ReleaseWhenIdleAfter)
-            return "PC has been idle";
+        if (_unrequestedSince is { } u && now - u >= _s.UnrequestedConnectGrace)
+        {
+            _unrequestedSince = null;
+            return "AirPods connected to the PC on their own, and nothing here needs them";
+        }
+        if (now - _lastAudioAt >= _s.ReleaseWhenQuietAfter && !(_manualHoldUntil is { } h && now < h))
+            return "Nothing has played on the PC for a while";
         return null;
     }
 

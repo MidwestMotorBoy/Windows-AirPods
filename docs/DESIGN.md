@@ -71,7 +71,10 @@ fail to grab them. The PC disconnects when:
 * both buds are back **in the case** for 5 s,
 * both buds have been **out of your ears** for 60 s,
 * the PC has been **locked** for 2 min with nothing playing,
-* the PC has had **no media and no input** for 10 min,
+* **nothing has played on the PC for 60 s**, even if you're still using it. The iPhone won't pull AirPods away
+  from a non-Apple device by itself, so the PC must let go for the phone to get them back hands-free,
+* the AirPods **reconnected to the PC on their own** (they go back to the last device they used, which is now
+  the PC) and nothing on the PC needs them within 5 s,
 * you choose **Give back to phone** in the tray.
 
 It never drops a call.

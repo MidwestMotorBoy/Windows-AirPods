@@ -158,7 +158,7 @@ public sealed class TrayApp : ApplicationContext
             {
                 _pairHintShown = true;
                 Balloon("Pair your AirPods with Windows first",
-                    "AirBridge switches AirPods that Windows already knows. Click to open Bluetooth settings, then Add device with the case open and its button held.",
+                    "AirBridge switches AirPods that Windows already knows. Click to open Bluetooth settings, then Add device. With the AirPods in the open case, double-tap the front of the case (older cases: hold the back button) until the light flashes white.",
                     OpenBluetoothSettings);
             }
             return;

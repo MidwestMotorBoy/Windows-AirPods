@@ -74,7 +74,8 @@ public sealed class SettingsForm : Form
         Seconds(release, "Back in the case for", () => sw.ReleaseWhenInCaseAfter, v => sw.ReleaseWhenInCaseAfter = v, 1, 600);
         Seconds(release, "Out of my ears for", () => sw.ReleaseWhenOutOfEarAfter, v => sw.ReleaseWhenOutOfEarAfter = v, 5, 3600);
         Minutes(release, "PC locked for", () => sw.ReleaseWhenLockedAfter, v => sw.ReleaseWhenLockedAfter = v, 1, 240);
-        Minutes(release, "PC idle (nothing playing, no input) for", () => sw.ReleaseWhenIdleAfter, v => sw.ReleaseWhenIdleAfter = v, 1, 240);
+        Seconds(release, "Nothing has played on the PC for", () => sw.ReleaseWhenQuietAfter, v => sw.ReleaseWhenQuietAfter = v, 10, 3600);
+        Seconds(release, "They connected to the PC on their own and nothing needs them for", () => sw.UnrequestedConnectGrace, v => sw.UnrequestedConnectGrace = v, 1, 600);
 
         var playback = Page("Playback");
         Check(playback, "Pause when I take an AirPod out, resume when I put it back", () => sw.AutoPauseOnRemove, v => sw.AutoPauseOnRemove = v);

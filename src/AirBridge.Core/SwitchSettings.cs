@@ -68,8 +68,18 @@ public sealed class SwitchSettings
     /// <summary>Disconnect when both buds are back in the case this long.</summary>
     public TimeSpan ReleaseWhenInCaseAfter { get; set; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>Disconnect when the PC has had no media and no user input for this long.</summary>
-    public TimeSpan ReleaseWhenIdleAfter { get; set; } = TimeSpan.FromMinutes(10);
+    /// <summary>
+    /// Disconnect when nothing on the PC has played for this long, even if you're still using it.
+    /// The iPhone can't take AirPods from a non-Apple device on its own, so the PC has to let go
+    /// for the phone to get them back without you tapping anything.
+    /// </summary>
+    public TimeSpan ReleaseWhenQuietAfter { get; set; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// The AirPods (or Windows) sometimes reconnect to the PC by themselves, e.g. when they come out of the case,
+    /// because the PC was the last device they used. If nothing on the PC needs them within this time, let go.
+    /// </summary>
+    public TimeSpan UnrequestedConnectGrace { get; set; } = TimeSpan.FromSeconds(5);
 
     /// <summary>Disconnect when the PC has been locked this long (unless on a call).</summary>
     public TimeSpan ReleaseWhenLockedAfter { get; set; } = TimeSpan.FromMinutes(2);
