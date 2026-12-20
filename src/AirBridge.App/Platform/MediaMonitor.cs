@@ -14,7 +14,7 @@ public sealed class MediaMonitor
 
     public DateTimeOffset? LastActivity { get; private set; }
 
-    public async Task StartAsync() => _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+    public async Task StartAsync() => _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask().ConfigureAwait(false);
 
     public List<MediaSessionSample> Sample()
     {

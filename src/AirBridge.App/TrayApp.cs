@@ -254,9 +254,19 @@ public sealed class TrayApp : ApplicationContext
 
     private void RunDiagnostics()
     {
+        // Run on its own thread: the self-test blocks on async Windows calls, which would deadlock the
+        // tray's UI thread (that froze the app in an earlier build).
         var path = Path.Combine(AppSettings.Folder, "diagnostics.txt");
-        SelfTest.Run(path, _settings);
-        Open(path);
+        var ui = SynchronizationContext.Current;
+        _status.Text = "Running diagnostics...";
+        var t = new Thread(() =>
+        {
+            try { SelfTest.Run(path, _settings.Clone(), includeWindow: false); }
+            catch (Exception e) { LogError("Diagnostics", e); }
+            ui?.Post(_ => Open(path), null);
+        }) { IsBackground = true, Name = "Diagnostics" };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
     }
 
     private readonly Dictionary<string, DateTime> _lastErrorLogged = new();

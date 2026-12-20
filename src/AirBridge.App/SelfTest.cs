@@ -8,7 +8,7 @@ namespace AirBridge.App;
 /// </summary>
 internal static class SelfTest
 {
-    public static int Run(string reportPath, AppSettings? settings = null)
+    public static int Run(string reportPath, AppSettings? settings = null, bool includeWindow = true)
     {
         settings ??= new AppSettings();
         var lines = new List<string> { $"AirBridge self-test, {Environment.OSVersion}, apartment {Thread.CurrentThread.GetApartmentState()}" };
@@ -34,7 +34,7 @@ internal static class SelfTest
         Check("Media sessions", () => { var m = new MediaMonitor(); m.StartAsync().GetAwaiter().GetResult(); return $"{m.Sample().Count} sessions"; });
         Check("User activity", () => { using var u = new UserActivity(); return u.SinceLastInput; });
 
-        Check("Settings window", () =>
+        if (includeWindow) Check("Settings window", () =>
         {
             using var form = new SettingsForm(settings);
             form.CreateControl();
