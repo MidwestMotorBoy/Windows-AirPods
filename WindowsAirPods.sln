@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{4A54E8AA-CD40-4E03-BD2E-E84959052526}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AirBridge.Core", "src\AirBridge.Core\AirBridge.Core.csproj", "{E7D1177B-0763-411A-8B81-9DF8EF280E09}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{CA9D7909-8D82-49D4-BD8D-3BECB41B8DDC}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AirBridge.Core.Tests", "tests\AirBridge.Core.Tests\AirBridge.Core.Tests.csproj", "{E1C8556D-9C8E-47F7-BE8A-F9EE451DF662}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{E7D1177B-0763-411A-8B81-9DF8EF280E09}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E7D1177B-0763-411A-8B81-9DF8EF280E09}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E7D1177B-0763-411A-8B81-9DF8EF280E09}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E7D1177B-0763-411A-8B81-9DF8EF280E09}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E1C8556D-9C8E-47F7-BE8A-F9EE451DF662}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E1C8556D-9C8E-47F7-BE8A-F9EE451DF662}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E1C8556D-9C8E-47F7-BE8A-F9EE451DF662}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E1C8556D-9C8E-47F7-BE8A-F9EE451DF662}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{E7D1177B-0763-411A-8B81-9DF8EF280E09} = {4A54E8AA-CD40-4E03-BD2E-E84959052526}
+		{E1C8556D-9C8E-47F7-BE8A-F9EE451DF662} = {CA9D7909-8D82-49D4-BD8D-3BECB41B8DDC}
+	EndGlobalSection
+EndGlobal
