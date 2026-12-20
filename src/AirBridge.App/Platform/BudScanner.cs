@@ -19,6 +19,7 @@ public sealed class BudScanner : IDisposable
     private DateTimeOffset? _latestAt;
     private short _latestRssi;
     private readonly PhoneActivityTracker _phones = new();
+    private readonly Dictionary<ulong, string> _lastPhoneSignature = new();
 
     public event Action<string>? Raw;
 
@@ -57,8 +58,16 @@ public sealed class BudScanner : IDisposable
             {
                 if (args.RawSignalStrengthInDBm >= _settings.PhoneMinRssi)
                 {
+                    // Log whenever the status/action byte, flags byte or trailing byte changes (not the rotating
+                    // auth tag), so a calibration session shows every state the phone goes through.
+                    string signature = NearbyInfo.Signature(bytes);
                     bool changed;
-                    lock (_lock) changed = _phones.Report(args.BluetoothAddress, action, DateTimeOffset.Now);
+                    lock (_lock)
+                    {
+                        _phones.Report(args.BluetoothAddress, action, DateTimeOffset.Now);
+                        changed = !_lastPhoneSignature.TryGetValue(args.BluetoothAddress, out var prev) || prev != signature;
+                        _lastPhoneSignature[args.BluetoothAddress] = signature;
+                    }
                     if (changed)
                         PhoneActivity?.Invoke($"Apple device {args.BluetoothAddress:X12} rssi={args.RawSignalStrengthInDBm} action=0x{action:X} {(NearbyInfo.IsPlaying(action) ? "(playing)" : "")} data={Convert.ToHexString(bytes)}");
                 }

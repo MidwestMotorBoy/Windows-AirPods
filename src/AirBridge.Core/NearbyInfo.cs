@@ -19,6 +19,21 @@ public static class NearbyInfo
     /// <summary>The phone is playing something or on a call: it wants its AirPods.</summary>
     public static bool IsPlaying(int actionCode) => actionCode is AudioLocked or VideoPlaying or Call;
 
+    /// <summary>The non-rotating parts of a Nearby Info message: status/action byte, flags byte, trailing byte.</summary>
+    public static string Signature(ReadOnlySpan<byte> data)
+    {
+        int i = 0;
+        while (i + 2 <= data.Length)
+        {
+            int len = data[i + 1];
+            if (i + 2 + len > data.Length) break;
+            if (data[i] == Type && len >= 2)
+                return $"{data[i + 2]:X2} {data[i + 3]:X2} {data[i + 1 + len]:X2}";
+            i += 2 + len;
+        }
+        return "";
+    }
+
     /// <summary>Finds a Nearby Info message in Apple manufacturer data (a list of type/length/payload records).</summary>
     public static bool TryGetActionCode(ReadOnlySpan<byte> data, out int actionCode)
     {
