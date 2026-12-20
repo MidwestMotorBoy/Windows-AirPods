@@ -38,31 +38,43 @@ public sealed class BluetoothAudioLink
     {
         using var enumerator = new MMDeviceEnumerator();
         Endpoint? best = null;
-        foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active | DeviceState.Unplugged))
+        int bestScore = -1;
+        // A paired but disconnected Bluetooth headset can show up as Unplugged or as NotPresent depending on
+        // the Windows build and Bluetooth driver, so look at every state.
+        foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.All))
         {
             string name;
-            try { name = device.FriendlyName; }
+            DeviceState state;
+            try { name = device.FriendlyName; state = device.State; }
             catch { continue; } // some virtual devices have no readable name; skip them
 
             if (!name.Contains(_settings.DeviceNameContains, StringComparison.OrdinalIgnoreCase)) continue;
 
-            // AirPods expose "Headphones" (stereo, A2DP) and "Headset" (hands-free, for calls). Prefer stereo.
-            var ep = new Endpoint(device.ID, name, device.State == DeviceState.Active);
-            if (best is null || name.Contains("Headphones", StringComparison.OrdinalIgnoreCase)) best = ep;
+            // Prefer connected over disconnected, and "Headphones" (stereo) over "Headset" (hands-free).
+            int score = (state == DeviceState.Active ? 4 : state == DeviceState.Unplugged ? 2 : 0) +
+                        (name.Contains("Headset", StringComparison.OrdinalIgnoreCase) ? 0 : 1);
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = new Endpoint(device.ID, name, state == DeviceState.Active);
+            }
         }
         return best;
     }
 
-    /// <summary>Names of all playback devices, for the settings window and diagnostics.</summary>
-    public static List<string> AllOutputNames()
+    /// <summary>Names of all playback devices, for the settings window.</summary>
+    public static List<string> AllOutputNames() => AllOutputs().Select(o => o.Name).ToList();
+
+    /// <summary>Every playback device in every state, for diagnostics and the "not found" log line.</summary>
+    public static List<(string Name, string State)> AllOutputs()
     {
         using var enumerator = new MMDeviceEnumerator();
-        var names = new List<string>();
-        foreach (var d in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active | DeviceState.Unplugged))
+        var list = new List<(string, string)>();
+        foreach (var d in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.All))
         {
-            try { names.Add(d.FriendlyName); } catch { }
+            try { list.Add((d.FriendlyName, d.State.ToString())); } catch { }
         }
-        return names;
+        return list;
     }
 
     public bool Connect(Endpoint ep) => Send(ep, KSPROPERTY_ONESHOT_RECONNECT);

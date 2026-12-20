@@ -20,7 +20,13 @@ internal static class SelfTest
             catch (Exception e) { failures++; lines.Add($"FAIL {name}: {e}"); }
         }
 
-        Check("Playback devices", () => string.Join(" | ", BluetoothAudioLink.AllOutputNames()));
+        Check("Playback devices", () => string.Join(" | ", BluetoothAudioLink.AllOutputs().Select(o => $"{o.Name} [{o.State}]")));
+        Check("Paired Bluetooth devices", () =>
+        {
+            var selector = Windows.Devices.Bluetooth.BluetoothDevice.GetDeviceSelectorFromPairingState(true);
+            var devices = Windows.Devices.Enumeration.DeviceInformation.FindAllAsync(selector).AsTask().GetAwaiter().GetResult();
+            return string.Join(" | ", devices.Select(d => d.Name));
+        });
         var link = new BluetoothAudioLink(settings);
         Check("Find AirPods endpoint", () => link.Find());
         Check("Default microphone", () => link.DefaultMicrophoneId());

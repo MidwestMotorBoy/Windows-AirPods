@@ -49,8 +49,10 @@ public sealed class AudioDemandClassifier
 
     public Demand Update(AudioObservation obs, DateTimeOffset now)
     {
-        // Calls first: an app holding the microphone means a call or voice chat.
-        var call = obs.Capture.FirstOrDefault(c => c.Active && !IsIgnored(c.ProcessName, _settings.IgnoredCaptureApps));
+        // Calls first: an app holding the microphone *and* playing (or ready to play) sound is a call or
+        // voice chat. Mic-only use (dictation, voice assistants listening) doesn't count.
+        var call = obs.Capture.FirstOrDefault(c => c.Active && !IsIgnored(c.ProcessName, _settings.IgnoredCaptureApps) &&
+            obs.Render.Any(r => !r.IsSystemSounds && string.Equals(r.ProcessName, c.ProcessName, StringComparison.OrdinalIgnoreCase)));
         if (call is not null)
         {
             _callSince ??= now;

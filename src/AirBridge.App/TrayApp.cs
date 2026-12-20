@@ -151,7 +151,8 @@ public sealed class TrayApp : ApplicationContext
         var ep = _endpoint ?? _link.Find();
         if (ep is null)
         {
-            Log($"No audio device named like \"{_settings.DeviceNameContains}\". Pair the AirPods in Windows Settings first.");
+            var outputs = string.Join("; ", BluetoothAudioLink.AllOutputs().Select(o => $"{o.Name} [{o.State}]"));
+            Log($"No audio device named like \"{_settings.DeviceNameContains}\". Windows has: {outputs}");
             return;
         }
 

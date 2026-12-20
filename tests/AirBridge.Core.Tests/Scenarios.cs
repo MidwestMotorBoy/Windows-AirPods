@@ -267,6 +267,7 @@ public class Scenarios
         w.Run(30);
         w.UserTouchesPc();
         w.Capture.Add(new CaptureSessionSample("Teams", true));
+        w.Render.Add(new RenderSessionSample("teams", "Teams", false, 0f)); // call audio, silent at the moment
         Assert.True(Claimed(w.Run(1)));
         Assert.False(Released(w.Run(TimeSpan.FromMinutes(30))));
     }
@@ -443,5 +444,15 @@ public class Scenarios
         w.Connected = false;
         w.Run(1);
         Assert.DoesNotContain(w.Log, x => x.Kind is ActionKind.MuteOtherOutputs or ActionKind.NotifyDisconnected or ActionKind.PauseMedia);
+    }
+
+    [Fact]
+    public void An_app_only_listening_to_the_mic_is_not_a_call()
+    {
+        var w = new World().WearBoth();
+        w.Run(30);
+        w.UserTouchesPc();
+        w.Capture.Add(new CaptureSessionSample("claude", true)); // dictation / voice assistant
+        Assert.False(Claimed(w.Run(10)));
     }
 }
