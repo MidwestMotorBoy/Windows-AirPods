@@ -10,6 +10,8 @@ Test Mode, Secure Boot stays on.
   locks, so your phone can grab them.
 * Backs off after your phone takes them, instead of fighting over them.
 * Pauses PC media when you take a bud out, resumes when it goes back.
+* Never blasts the speakers: speakers stay muted while the AirPods are in use, and media pauses whenever they leave.
+* Battery notification when you open the case, low battery warning.
 * Tray menu: battery, status, Connect now, Give back to phone, Pause auto-switching.
 
 How it works and why, edge cases, and what still has to be checked on real hardware: [docs/DESIGN.md](docs/DESIGN.md).

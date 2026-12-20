@@ -18,7 +18,21 @@ public sealed record EngineInput(
     TimeSpan SinceUserInput,
     bool SessionLocked);
 
-public enum ActionKind { Claim, Release, PauseMedia, ResumeMedia }
+public enum ActionKind
+{
+    Claim,
+    Release,
+    PauseMedia,
+    ResumeMedia,
+    /// <summary>
+    /// The AirPods just became the PC's output: mute every other output (speakers, monitor) now, while
+    /// they're unused. When the AirPods leave, Windows falls back to an output that is already muted,
+    /// so nothing can blast out of the speakers in the gap before we react.
+    /// </summary>
+    MuteOtherOutputs,
+    /// <summary>The AirPods left the PC: tell the user the speakers are muted and how to unmute.</summary>
+    NotifyDisconnected,
+}
 
 public sealed record EngineAction(ActionKind Kind, string Reason);
 
@@ -48,6 +62,7 @@ public sealed class SwitchEngine
     private DateTimeOffset? _snoozeUntil;
     private bool _manualClaim;
     private bool _manualRelease;
+    private bool _lastClaimWasPutOn;
 
     public SwitchEngine(SwitchSettings settings) => _s = settings;
 
@@ -72,7 +87,7 @@ public sealed class SwitchEngine
 
         int previousInEar = _budsInEar;
         TrackWear(i);
-        TrackConnection(i);
+        TrackConnection(i, actions);
         _lockedSince = i.SessionLocked ? _lockedSince ?? now : null;
         if (i.Demand.Level >= DemandLevel.Media || i.SinceUserInput < TimeSpan.FromSeconds(5))
             _lastBusyAt = now;
@@ -85,7 +100,7 @@ public sealed class SwitchEngine
             if (i.ConnectedToPc)
             {
                 _yieldedAt = now;
-                return Release(actions, now, "You chose to give the AirPods back");
+                return Release(actions, now, "You chose to give the AirPods back", i.PcMediaPlaying);
             }
         }
         if (_manualClaim)
@@ -103,7 +118,7 @@ public sealed class SwitchEngine
             EarDetectionPlayback(i, previousInEar, actions);
             var release = ReleaseReason(i);
             if (release is not null)
-                Release(actions, now, release);
+                Release(actions, now, release, i.PcMediaPlaying);
             else
                 LastDecision = "Connected to this PC";
         }
@@ -152,21 +167,40 @@ public sealed class SwitchEngine
         _wear = wear;
     }
 
-    private void TrackConnection(EngineInput i)
+    private void TrackConnection(EngineInput i, List<EngineAction> actions)
     {
+        var now = i.Now;
         if (_wasConnected && !i.ConnectedToPc)
         {
             // We didn't ask for this disconnect, so another device (the phone) took the AirPods,
             // or the user disconnected them. Either way: back off.
             if (_releaseRequestedAt is null)
-                _yieldedAt = i.Now;
+                _yieldedAt = now;
             _releaseRequestedAt = null;
-            _pausedByUsAt = null;
+
+            // Whatever was playing would now come out of the speakers. Stop it.
+            if (_s.GuardSpeakers)
+            {
+                if (i.PcMediaPlaying)
+                {
+                    _pausedByUsAt ??= now;
+                    actions.Add(new EngineAction(ActionKind.PauseMedia, "AirPods left the PC"));
+                }
+                actions.Add(new EngineAction(ActionKind.NotifyDisconnected, "AirPods left the PC"));
+            }
         }
         if (!_wasConnected && i.ConnectedToPc)
         {
             _lastClaimAttempt = null;
             _putOnAt = null;
+            if (_s.GuardSpeakers)
+                actions.Add(new EngineAction(ActionKind.MuteOtherOutputs, "AirPods are now the PC's output"));
+
+            // Put them back on to pick up where you left off, like on an iPhone. Only for a put-on:
+            // a claim for new audio means you've already started something else.
+            if (_pausedByUsAt is { } paused && _lastClaimWasPutOn && now - paused <= _s.AutoResumeWindow && !i.PcMediaPlaying)
+                actions.Add(new EngineAction(ActionKind.ResumeMedia, "AirPods are back on"));
+            _pausedByUsAt = null;
         }
         _wasConnected = i.ConnectedToPc;
     }
@@ -196,6 +230,7 @@ public sealed class SwitchEngine
             {
                 _putOnAt = null;
                 _yieldedAt = null; // putting them on at the PC is a fresh decision
+                _lastClaimWasPutOn = true;
                 return "You put the AirPods in while using the PC";
             }
         }
@@ -239,6 +274,7 @@ public sealed class SwitchEngine
 
     private IReadOnlyList<EngineAction> Claim(List<EngineAction> actions, DateTimeOffset now, string reason)
     {
+        if (!reason.StartsWith("You put", StringComparison.Ordinal)) _lastClaimWasPutOn = false;
         _lastClaimAttempt = now;
         LastDecision = "Connecting: " + reason;
         actions.Add(new EngineAction(ActionKind.Claim, reason));
@@ -264,8 +300,14 @@ public sealed class SwitchEngine
         return null;
     }
 
-    private IReadOnlyList<EngineAction> Release(List<EngineAction> actions, DateTimeOffset now, string reason)
+    private IReadOnlyList<EngineAction> Release(List<EngineAction> actions, DateTimeOffset now, string reason, bool mediaPlaying)
     {
+        // Pause before disconnecting, so the music stops in your ears rather than moving to the speakers.
+        if (mediaPlaying && _s.GuardSpeakers)
+        {
+            _pausedByUsAt ??= now;
+            actions.Add(new EngineAction(ActionKind.PauseMedia, "Releasing the AirPods"));
+        }
         _releaseRequestedAt = now;
         LastDecision = "Releasing: " + reason;
         actions.Add(new EngineAction(ActionKind.Release, reason));

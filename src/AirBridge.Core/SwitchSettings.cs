@@ -74,6 +74,17 @@ public sealed class SwitchSettings
     /// <summary>Disconnect when the PC has been locked this long (unless on a call).</summary>
     public TimeSpan ReleaseWhenLockedAfter { get; set; } = TimeSpan.FromMinutes(2);
 
+    // ----- No loud surprises -----
+
+    /// <summary>
+    /// Mute the speakers while the AirPods are the PC's output, and pause media whenever the AirPods leave
+    /// (released by us, taken by the phone, battery died). Nothing ever jumps to the speakers.
+    /// </summary>
+    public bool GuardSpeakers { get; set; } = true;
+
+    /// <summary>Keep the PC's own microphone as default, so music doesn't drop to call quality whenever an app opens the mic.</summary>
+    public bool KeepPcMicrophone { get; set; } = true;
+
     // ----- Ear detection playback -----
 
     /// <summary>Pause PC media when a bud is taken out; resume when it goes back in.</summary>

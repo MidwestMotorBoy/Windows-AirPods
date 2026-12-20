@@ -370,4 +370,78 @@ public class Scenarios
         w.PlayVideo();
         Assert.False(Claimed(w.Run(10)));
     }
+
+    [Fact]
+    public void Phone_taking_them_mid_video_pauses_instead_of_blasting_the_speakers()
+    {
+        var w = new World().WearBoth();
+        w.Run(30);
+        w.UserTouchesPc();
+        w.PlayVideo();
+        w.Run(3);
+        w.Connected = false; // the iPhone took them
+        var a = w.Run(0.5);
+        Assert.Contains(a, x => x.Kind == ActionKind.PauseMedia);
+        Assert.Contains(a, x => x.Kind == ActionKind.NotifyDisconnected);
+    }
+
+    [Fact]
+    public void Connecting_mutes_the_other_outputs_up_front()
+    {
+        var w = new World().WearBoth();
+        w.Run(30);
+        w.UserTouchesPc();
+        w.PlayVideo();
+        w.Run(3);
+        Assert.Contains(w.Log, x => x.Kind == ActionKind.MuteOtherOutputs);
+    }
+
+    [Fact]
+    public void Giving_back_while_playing_pauses_before_disconnecting()
+    {
+        var w = new World().WearBoth();
+        w.Run(30);
+        w.UserTouchesPc();
+        w.PlayVideo();
+        w.Run(3);
+        w.Engine.RequestRelease();
+        var a = w.Run(0.5);
+        int pause = a.FindIndex(x => x.Kind == ActionKind.PauseMedia);
+        int release = a.FindIndex(x => x.Kind == ActionKind.Release);
+        Assert.True(pause >= 0 && release > pause);
+    }
+
+    [Fact]
+    public void Take_them_off_for_a_while_then_put_back_on_picks_up_where_you_left_off()
+    {
+        var w = new World().WearBoth();
+        w.Run(30);
+        w.UserTouchesPc();
+        w.PlayVideo();
+        w.Run(3);
+
+        w.TakeOut();
+        Assert.Contains(w.Run(1), x => x.Kind == ActionKind.PauseMedia);
+        Assert.Contains(w.Run(70), x => x.Kind == ActionKind.Release);
+
+        w.WearBoth();
+        w.UserTouchesPc();
+        var a = w.Run(2);
+        Assert.Contains(a, x => x.Kind == ActionKind.Claim);
+        Assert.Contains(a, x => x.Kind == ActionKind.ResumeMedia);
+    }
+
+    [Fact]
+    public void Turning_the_guard_off_disables_pause_and_mute()
+    {
+        var w = new World().WearBoth();
+        w.Settings.GuardSpeakers = false;
+        w.Run(30);
+        w.UserTouchesPc();
+        w.PlayVideo();
+        w.Run(3);
+        w.Connected = false;
+        w.Run(1);
+        Assert.DoesNotContain(w.Log, x => x.Kind is ActionKind.MuteOtherOutputs or ActionKind.NotifyDisconnected or ActionKind.PauseMedia);
+    }
 }

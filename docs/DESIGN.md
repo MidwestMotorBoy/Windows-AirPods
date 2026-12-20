@@ -80,9 +80,38 @@ It never drops a call.
 
 While connected: take a bud out → PC media pauses. Put it back within 3 min → only what we paused resumes.
 
+### No loud surprises
+
+When Bluetooth headphones drop, Windows switches to the speakers and keeps playing. AirBridge stops that:
+
+* **Speakers are muted while the AirPods are the PC's output.** You can't hear the difference because nothing
+  plays there anyway. When the AirPods leave, for any reason (we release them, the phone takes them, the battery
+  dies), Windows falls back to an output that's *already* muted. There's no gap to race.
+* **Media pauses** on any disconnect, and *before* we disconnect on purpose, so the music stops in your ears.
+* A notification says so. Click it or press any volume key to unmute (Windows unmutes on volume keys).
+  The tray menu also has **Unmute speakers**. Outputs you had muted yourself are left alone, and
+  everything we muted is unmuted when AirBridge exits.
+* Put them back on within 3 minutes and what we paused resumes, like on an iPhone.
+
 ### Manual controls (tray icon)
 
 Connect now · Give back to phone · Pause auto-switching for 1 hour · battery/status line.
+
+## 3b. What else Apple does, and where we stand
+
+| Apple behavior | AirBridge |
+|---|---|
+| Pause when a bud comes out, resume when it goes back | Done |
+| Pause when headphones disconnect (never fall back to speakers loudly) | Done: pause + pre-muted speakers |
+| "AirPods moved to Mac" banner with a way to move them back | Done: notification, click to give back |
+| Battery card when you open the case nearby | Done: notification on lid open |
+| Low battery warning | Done: once at 10% |
+| Each device remembers its own volume | Windows already keeps a volume per output |
+| Music stays high quality when the mic is idle | Done: PC's own mic stays default, so an app opening the mic doesn't drop the AirPods to call quality |
+| Calls ring in the AirPods wherever you are | Calls on the PC claim the AirPods; phone calls are the phone's business |
+| Only connect automatically if you used this device last ("When last connected") | Partly: the yield rule. Could add a strict mode later |
+| Conversation awareness, ANC menu, spatial audio, head gestures | Not possible without AAP (needs a kernel driver) |
+| Find My, firmware updates | Phone only |
 
 ## 4. Edge cases and how they're handled
 
@@ -100,6 +129,9 @@ Connect now · Give back to phone · Pause auto-switching for 1 hour · battery/
 | AirPods in the case | Never claims; releases within 5 s. |
 | Can't see BLE status (Bluetooth adapter can't scan, far away) | Doesn't auto-claim; manual Connect still works. |
 | A roommate's AirPods Pro 3 nearby | Risk: their status could be read as yours. Mitigated by a −70 dBm signal floor. See open questions. |
+| iPhone takes them mid-YouTube on the PC | Video pauses, speakers were already muted, notification offers unmute. |
+| You muted the speakers yourself | Left alone; we only unmute what we muted. |
+| AirBridge quits or crashes while AirPods connected | Normal exit unmutes. A crash leaves speakers muted; a volume key fixes it. |
 | Two connect attempts in a row fail | Retries at most every 15 s. |
 
 ## 5. Ideas that push back on the original ask

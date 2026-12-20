@@ -66,6 +66,35 @@ public sealed class BluetoothAudioLink
         finally { Marshal.ReleaseComObject(policy); }
     }
 
+    /// <summary>Id of the default microphone right now, or null if there is none.</summary>
+    public string? DefaultMicrophoneId()
+    {
+        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+        try
+        {
+            if (enumerator.GetDefaultAudioEndpoint(EDataFlow.eCapture, ERole.eCommunications, out var device) != 0) return null;
+            device.GetId(out string id);
+            return id;
+        }
+        finally { Marshal.ReleaseComObject(enumerator); }
+    }
+
+    /// <summary>
+    /// Put the microphone default back. If Windows makes the AirPods' mic the default, any app that opens the
+    /// mic (Discord idling in a channel, a browser tab) flips the AirPods into hands-free mode and music drops
+    /// to phone-call quality. Keeping the PC's own mic avoids that. Apps can still pick the AirPods mic.
+    /// </summary>
+    public void SetDefaultMicrophone(string id)
+    {
+        var policy = (IPolicyConfig)new PolicyConfigComObject();
+        try
+        {
+            foreach (var role in new[] { ERole.eConsole, ERole.eMultimedia, ERole.eCommunications })
+                policy.SetDefaultEndpoint(id, role);
+        }
+        finally { Marshal.ReleaseComObject(policy); }
+    }
+
     private static bool Send(Endpoint ep, uint property)
     {
         var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
