@@ -64,6 +64,7 @@ public sealed class TrayApp : ApplicationContext
         _icon.DoubleClick += (_, _) => ShowSettings();
 
         _buds.Raw += Log;
+        _buds.PhoneActivity += Log;
         try { _buds.Start(); }
         catch (Exception e) { LogError("Bluetooth scanning", e); }
         _media.StartAsync().ContinueWith(t => LogError("Media sessions", t.Exception!), TaskContinuationOptions.OnlyOnFaulted);
@@ -102,7 +103,7 @@ public sealed class TrayApp : ApplicationContext
         var (buds, seenAt, _) = _buds.Latest;
 
         var input = new EngineInput(now, buds, seenAt, _endpoint?.Connected == true, demand,
-            media.Any(m => m.Playing), _media.LastActivity, _user.SinceLastInput, _user.Locked);
+            media.Any(m => m.Playing), _media.LastActivity, _user.SinceLastInput, _user.Locked, _buds.PhonePlayingSince);
 
         foreach (var action in _engine.Evaluate(input))
             _ = Perform(action);

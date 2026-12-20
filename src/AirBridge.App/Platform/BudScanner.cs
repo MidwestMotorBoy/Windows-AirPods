@@ -18,8 +18,18 @@ public sealed class BudScanner : IDisposable
     private ProximityPairing? _latest;
     private DateTimeOffset? _latestAt;
     private short _latestRssi;
+    private readonly PhoneActivityTracker _phones = new();
 
     public event Action<string>? Raw;
+
+    /// <summary>A nearby iPhone's activity changed (raised from the Bluetooth thread). Used for logging/calibration.</summary>
+    public event Action<string>? PhoneActivity;
+
+    /// <summary>When a nearby iPhone started playing or a call, null if none is.</summary>
+    public DateTimeOffset? PhonePlayingSince
+    {
+        get { lock (_lock) return _phones.PlayingSince(DateTimeOffset.Now); }
+    }
 
     public BudScanner(AppSettings settings)
     {
@@ -42,6 +52,18 @@ public sealed class BudScanner : IDisposable
             var bytes = new byte[m.Data.Length];
             using (var reader = Windows.Storage.Streams.DataReader.FromBuffer(m.Data))
                 reader.ReadBytes(bytes);
+
+            if (NearbyInfo.TryGetActionCode(bytes, out int action))
+            {
+                if (args.RawSignalStrengthInDBm >= _settings.PhoneMinRssi)
+                {
+                    bool changed;
+                    lock (_lock) changed = _phones.Report(args.BluetoothAddress, action, DateTimeOffset.Now);
+                    if (changed)
+                        PhoneActivity?.Invoke($"Apple device {args.BluetoothAddress:X12} rssi={args.RawSignalStrengthInDBm} action=0x{action:X} {(NearbyInfo.IsPlaying(action) ? "(playing)" : "")} data={Convert.ToHexString(bytes)}");
+                }
+                continue;
+            }
 
             if (!ProximityPairing.TryParse(bytes, out var p) || p is null) continue;
             if (_settings.ModelId is { } model && p.ModelId != model) continue;

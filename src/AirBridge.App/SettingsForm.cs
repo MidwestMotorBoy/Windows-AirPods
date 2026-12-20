@@ -69,6 +69,8 @@ public sealed class SettingsForm : Form
         Check(claim, "...even when nothing is playing on the PC (can take them from your phone)", () => sw.ClaimOnPutOnWithoutAudio, v => sw.ClaimOnPutOnWithoutAudio = v);
         TextRow(claim, "Never switch for these apps (comma separated, e.g. Teams, chrome)", () => string.Join(", ", sw.IgnoredRenderApps), v => sw.IgnoredRenderApps = Split(v));
 
+        Check(claim, "Give the AirPods to my iPhone when it starts playing (whoever starts last wins)", () => sw.YieldToPhone, v => sw.YieldToPhone = v);
+
         var release = Page("Giving back");
         Note(release, "Letting go quickly is what lets your phone pick the AirPods up again without a fight.");
         Seconds(release, "Back in the case for", () => sw.ReleaseWhenInCaseAfter, v => sw.ReleaseWhenInCaseAfter = v, 1, 600);
@@ -84,6 +86,7 @@ public sealed class SettingsForm : Form
 
         var advanced = Page("Advanced");
         Number(advanced, "Ignore AirPods with a signal weaker than (dBm)", () => _edit.MinRssi, v => _edit.MinRssi = (short)v, -100, -30);
+        Number(advanced, "Ignore iPhones with a signal weaker than (dBm)", () => _edit.PhoneMinRssi, v => _edit.PhoneMinRssi = (short)v, -100, -30);
         Check(advanced, "Log every AirPods status broadcast (for troubleshooting)", () => _edit.LogRawAdvertisements, v => _edit.LogRawAdvertisements = v);
         var openFolder = new LinkLabel { Text = "Open settings and log folder", AutoSize = true, Margin = new Padding(3, 12, 3, 3) };
         openFolder.Click += (_, _) => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(AppSettings.Folder) { UseShellExecute = true });

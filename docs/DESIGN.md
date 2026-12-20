@@ -63,6 +63,23 @@ If the AirPods leave the PC and we didn't do it (you tapped them over on the iPh
 for 15 min, audio that was already going on the PC can't take them back. Only something you **start**
 after the handoff (hit play again, start a call) can. Putting them in fresh at the PC also counts.
 
+### The iPhone gets them back hands-free
+
+The iPhone won't take AirPods away from a non-Apple device by itself, so the PC watches for it instead.
+Every iPhone broadcasts an unencrypted "Nearby Info" BLE message whose action code says what it's doing
+(0x05 audio playing with the screen locked, 0x09 video playing, 0x0E call; per the
+[furiousMAC research](https://github.com/furiousMAC/continuity/blob/master/messages/nearby_info.md)).
+Rule: **whoever started playing last gets the AirPods.**
+
+* iPhone starts playing after the PC's audio started → PC pauses, disconnects, and won't grab them back for
+  that same audio. The AirPods return to the iPhone.
+* PC audio that started before the phone's can't take them. Pressing play on the PC afterwards can.
+* Putting the AirPods in while the phone plays leaves them on the phone.
+
+Limits: the codes come from research on older iOS and are logged for calibration. Audio playing with the
+phone's screen *on* may not have its own code. Any nearby Apple device (a Mac, a roommate's phone) can trigger it,
+so only strong signals count (−60 dBm by default).
+
 ### When the PC lets go
 
 Letting go matters as much as taking: a non-Apple device holding the AirPods is what makes the iPhone

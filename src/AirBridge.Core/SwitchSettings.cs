@@ -84,6 +84,14 @@ public sealed class SwitchSettings
     /// <summary>Disconnect when the PC has been locked this long (unless on a call).</summary>
     public TimeSpan ReleaseWhenLockedAfter { get; set; } = TimeSpan.FromMinutes(2);
 
+    // ----- iPhone -----
+
+    /// <summary>
+    /// Hand the AirPods back when a nearby iPhone starts playing (read from its Bluetooth broadcast),
+    /// and don't take them for older PC audio while the phone plays. Whoever started last wins.
+    /// </summary>
+    public bool YieldToPhone { get; set; } = true;
+
     // ----- No loud surprises -----
 
     /// <summary>

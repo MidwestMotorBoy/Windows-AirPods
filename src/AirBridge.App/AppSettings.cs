@@ -15,6 +15,9 @@ public sealed class AppSettings
     /// <summary>Ignore advertisements weaker than this (dBm), so AirPods across the room or next door don't count.</summary>
     public short MinRssi { get; set; } = -70;
 
+    /// <summary>Only phones at least this strong (dBm) count, so a roommate's iPhone across the room doesn't.</summary>
+    public short PhoneMinRssi { get; set; } = -60;
+
     /// <summary>Write every decoded advertisement to the log. Turn on to calibrate on new hardware.</summary>
     public bool LogRawAdvertisements { get; set; } = false;
 
@@ -34,6 +37,7 @@ public sealed class AppSettings
         DeviceNameContains = other.DeviceNameContains;
         ModelId = other.ModelId;
         MinRssi = other.MinRssi;
+        PhoneMinRssi = other.PhoneMinRssi;
         LogRawAdvertisements = other.LogRawAdvertisements;
         foreach (var p in typeof(SwitchSettings).GetProperties())
             if (p.CanWrite) p.SetValue(Switching, p.GetValue(other.Switching));

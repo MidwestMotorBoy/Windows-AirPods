@@ -7,6 +7,7 @@ namespace AirBridge.Core;
 /// <param name="PcMediaPlaying">Some media app on the PC reports Playing.</param>
 /// <param name="LastPcMediaActivity">Last time any media app was playing or paused (a paused video counts as "recent media").</param>
 /// <param name="SinceUserInput">Time since the last keyboard or mouse input on this PC.</param>
+/// <param name="PhonePlayingSince">When a nearby iPhone started playing audio/video or a call, null if none is.</param>
 public sealed record EngineInput(
     DateTimeOffset Now,
     ProximityPairing? Buds,
@@ -16,7 +17,8 @@ public sealed record EngineInput(
     bool PcMediaPlaying,
     DateTimeOffset? LastPcMediaActivity,
     TimeSpan SinceUserInput,
-    bool SessionLocked);
+    bool SessionLocked,
+    DateTimeOffset? PhonePlayingSince = null);
 
 public enum ActionKind
 {
@@ -60,6 +62,8 @@ public sealed class SwitchEngine
     private DateTimeOffset _lastAudioAt = DateTimeOffset.MinValue;
     private DateTimeOffset? _unrequestedSince;
     private DateTimeOffset? _manualHoldUntil;
+    private DateTimeOffset _connectedAt;
+    private DateTimeOffset? _phoneStartHandled;
     private DateTimeOffset? _pausedByUsAt;
     private DateTimeOffset? _snoozeUntil;
     private bool _manualClaim;
@@ -122,6 +126,11 @@ public sealed class SwitchEngine
         if (i.ConnectedToPc)
         {
             EarDetectionPlayback(i, previousInEar, actions);
+            if (PhoneTookOver(i))
+            {
+                _yieldedAt = now; // don't grab them back for PC audio that was already playing
+                return Release(actions, now, "Your iPhone started playing", i.PcMediaPlaying);
+            }
             var release = ReleaseReason(i);
             if (release is not null)
                 Release(actions, now, release, i.PcMediaPlaying);
@@ -201,6 +210,7 @@ public sealed class SwitchEngine
             bool requested = _lastClaimAttempt is { } c && now - c < TimeSpan.FromSeconds(30);
             _unrequestedSince = requested || i.Demand.Level >= DemandLevel.Media ? null : now;
             _lastAudioAt = now; // the quiet timer starts at connect
+            _connectedAt = now;
             _lastClaimAttempt = null;
             _putOnAt = null;
             if (_s.GuardSpeakers)
@@ -231,8 +241,11 @@ public sealed class SwitchEngine
         if (_wear is WearState.OutOfEar or WearState.InCase) { blocked = "Waiting: AirPods aren't in your ears"; return null; }
         if (_wear == WearState.Unknown && _s.RequireInEar) { blocked = "Waiting: can't see the AirPods' sensors"; return null; }
 
-        // 1. Put-on: you just put the AirPods in while using the PC.
-        if (_putOnAt is not null && _s.ClaimOnPutOn && i.SinceUserInput <= _s.PutOnUserActiveWindow)
+        // Whoever started playing last gets the AirPods, like between Apple devices.
+        var phone = _s.YieldToPhone ? i.PhonePlayingSince : null;
+
+        // 1. Put-on: you just put the AirPods in while using the PC. If the phone is playing, it wins.
+        if (_putOnAt is not null && _s.ClaimOnPutOn && i.SinceUserInput <= _s.PutOnUserActiveWindow && phone is null)
         {
             bool pcHasAudio = i.Demand.Level >= DemandLevel.Media ||
                               (i.LastPcMediaActivity is { } m && now - m <= _s.PutOnRecentMediaWindow);
@@ -246,6 +259,12 @@ public sealed class SwitchEngine
         }
 
         if (IsSnoozed(now)) { blocked = "Auto-switching is paused"; return null; }
+
+        if (phone is { } phoneSince && i.Demand.Level >= DemandLevel.Media && !(i.Demand.StartedAt > phoneSince))
+        {
+            blocked = "Waiting: your iPhone is playing; start something new on the PC to take them";
+            return null;
+        }
 
         // 2. Calls and real media. Transient sounds (dings) never get here.
         switch (i.Demand.Level)
@@ -292,6 +311,17 @@ public sealed class SwitchEngine
     }
 
     // ---------------------------------------------------------------- releasing
+
+    /// <summary>A nearby iPhone started playing after the PC got the AirPods and after the PC's own audio started.</summary>
+    private bool PhoneTookOver(EngineInput i)
+    {
+        if (!_s.YieldToPhone || i.PhonePlayingSince is not { } p) return false;
+        if (_phoneStartHandled == p) return false;
+        if (p <= _connectedAt) return false;
+        if (i.Demand.StartedAt is { } pc && pc >= p) return false;
+        _phoneStartHandled = p;
+        return true;
+    }
 
     private string? ReleaseReason(EngineInput i)
     {

@@ -23,6 +23,7 @@ internal sealed class World
     public readonly List<MediaSessionSample> Media = new();
     public readonly List<CaptureSessionSample> Capture = new();
     public DateTimeOffset? LastMediaActivity;
+    public DateTimeOffset? PhonePlayingSince;
     public readonly List<EngineAction> Log = new();
 
     public World()
@@ -48,7 +49,7 @@ internal sealed class World
             if (Media.Any(m => m.Playing)) LastMediaActivity = Now;
             var demand = Classifier.Update(new AudioObservation(Render, Media, Capture), Now);
             var input = new EngineInput(Now, BudsVisible ? Buds() : null, BudsVisible ? Now : null, Connected, demand,
-                Media.Any(m => m.Playing), LastMediaActivity, Now - LastInput, Locked);
+                Media.Any(m => m.Playing), LastMediaActivity, Now - LastInput, Locked, PhonePlayingSince);
             foreach (var a in Engine.Evaluate(input))
             {
                 actions.Add(a);
@@ -486,5 +487,76 @@ public class Scenarios
         w.UserTouchesPc();
         w.Capture.Add(new CaptureSessionSample("claude", true)); // dictation / voice assistant
         Assert.False(Claimed(w.Run(10)));
+    }
+
+    [Fact]
+    public void Iphone_starting_to_play_takes_the_airpods_from_a_playing_pc()
+    {
+        var w = new World().WearBoth();
+        w.Run(30);
+        w.UserTouchesPc();
+        w.PlayVideo();
+        w.Run(3);
+        Assert.True(w.Connected);
+
+        w.PhonePlayingSince = w.Now; // you hit play on the iPhone
+        var a = w.Run(0.5);
+        Assert.Contains(a, x => x.Kind == ActionKind.PauseMedia);
+        Assert.Contains(a, x => x.Kind == ActionKind.Release);
+
+        // PC video (if it kept playing) must not grab them back while the phone plays.
+        w.SetMediaPlaying(true);
+        for (int k = 0; k < 6; k++) { w.UserTouchesPc(); Assert.False(Claimed(w.Run(10))); }
+    }
+
+    [Fact]
+    public void Pressing_play_on_the_pc_after_the_phone_takes_them_back()
+    {
+        var w = new World().WearBoth();
+        w.PhonePlayingSince = w.Now; // phone movie
+        w.Run(30);
+        w.UserTouchesPc();
+        w.PlayVideo(); // started after the phone: last one wins
+        Assert.True(Claimed(w.Run(3)));
+    }
+
+    [Fact]
+    public void Old_pc_audio_does_not_take_them_from_a_playing_phone()
+    {
+        var w = new World().WearBoth();
+        w.PlayVideo(); // autoplay on the PC
+        w.Run(2);
+        w.PhonePlayingSince = w.Now;
+        w.Run(30);
+        w.UserTouchesPc();
+        Assert.False(Claimed(w.Run(10)));
+    }
+
+    [Fact]
+    public void Putting_airpods_in_while_the_phone_plays_leaves_them_on_the_phone()
+    {
+        var w = new World().TakeOut();
+        w.PlayVideo();
+        w.Run(5);
+        w.SetMediaPlaying(false);
+        w.Run(60);
+        w.PhonePlayingSince = w.Now;
+        w.Run(2);
+        w.WearBoth();
+        w.UserTouchesPc();
+        Assert.False(Claimed(w.Run(5)));
+    }
+
+    [Fact]
+    public void A_phone_that_was_already_playing_before_the_pc_took_them_does_not_cause_a_release()
+    {
+        var w = new World().WearBoth();
+        w.PhonePlayingSince = w.Now;
+        w.Run(30);
+        w.UserTouchesPc();
+        w.PlayVideo();
+        w.Run(3);
+        Assert.True(w.Connected);
+        Assert.False(Released(w.Run(20)));
     }
 }
