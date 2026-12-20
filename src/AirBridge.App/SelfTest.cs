@@ -8,9 +8,9 @@ namespace AirBridge.App;
 /// </summary>
 internal static class SelfTest
 {
-    public static int Run(string reportPath)
+    public static int Run(string reportPath, AppSettings? settings = null)
     {
-        var settings = new AppSettings();
+        settings ??= new AppSettings();
         var lines = new List<string> { $"AirBridge self-test, {Environment.OSVersion}, apartment {Thread.CurrentThread.GetApartmentState()}" };
         int failures = 0;
 
@@ -20,12 +20,36 @@ internal static class SelfTest
             catch (Exception e) { failures++; lines.Add($"FAIL {name}: {e}"); }
         }
 
+        Check("Playback devices", () => string.Join(" | ", BluetoothAudioLink.AllOutputNames()));
         var link = new BluetoothAudioLink(settings);
         Check("Find AirPods endpoint", () => link.Find());
         Check("Default microphone", () => link.DefaultMicrophoneId());
         Check("Audio sessions", () => { using var a = new AudioMonitor(); var (r, c) = a.Sample(); return $"{r.Count} render, {c.Count} capture"; });
         Check("Media sessions", () => { var m = new MediaMonitor(); m.StartAsync().GetAwaiter().GetResult(); return $"{m.Sample().Count} sessions"; });
         Check("User activity", () => { using var u = new UserActivity(); return u.SinceLastInput; });
+
+        Check("Settings window", () =>
+        {
+            using var form = new SettingsForm(settings);
+            form.CreateControl();
+            var shots = Environment.GetEnvironmentVariable("AIRBRIDGE_SCREENSHOTS");
+            var tabs = form.Controls.OfType<TabControl>().First();
+            if (shots is not null)
+            {
+                Directory.CreateDirectory(shots);
+                form.Show();
+                for (int i = 0; i < tabs.TabPages.Count; i++)
+                {
+                    tabs.SelectedIndex = i;
+                    Application.DoEvents();
+                    using var bmp = new Bitmap(form.Width, form.Height);
+                    form.DrawToBitmap(bmp, new Rectangle(Point.Empty, form.Size));
+                    bmp.Save(Path.Combine(shots, $"settings-{i}.png"));
+                }
+                form.Close();
+            }
+            return $"{tabs.TabPages.Count} tabs";
+        });
 
         // Same lookup from a background (MTA) thread, to tell threading problems from interop problems.
         var t = new Thread(() => Check("Find AirPods endpoint (MTA)", () => link.Find()));

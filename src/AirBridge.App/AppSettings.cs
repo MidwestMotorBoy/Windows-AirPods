@@ -26,6 +26,43 @@ public sealed class AppSettings
     public static string FilePath => Path.Combine(Folder, "settings.json");
     public static string LogPath => Path.Combine(Folder, "log.txt");
 
+    public AppSettings Clone() => JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(this, Json), Json)!;
+
+    /// <summary>Copy values into this live instance, so running components see the change immediately.</summary>
+    public void CopyFrom(AppSettings other)
+    {
+        DeviceNameContains = other.DeviceNameContains;
+        ModelId = other.ModelId;
+        MinRssi = other.MinRssi;
+        LogRawAdvertisements = other.LogRawAdvertisements;
+        foreach (var p in typeof(SwitchSettings).GetProperties())
+            if (p.CanWrite) p.SetValue(Switching, p.GetValue(other.Switching));
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(Folder);
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Json));
+    }
+
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    /// <summary>Start AirBridge when you sign in (per-user Run key, no admin needed).</summary>
+    public static bool StartWithWindows
+    {
+        get
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey);
+            return key?.GetValue("AirBridge") is not null;
+        }
+        set
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey);
+            if (value) key.SetValue("AirBridge", $"\"{Environment.ProcessPath}\"");
+            else key.DeleteValue("AirBridge", false);
+        }
+    }
+
     public static AppSettings Load()
     {
         Directory.CreateDirectory(Folder);

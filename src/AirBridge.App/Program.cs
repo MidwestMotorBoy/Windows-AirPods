@@ -12,6 +12,10 @@ internal static class Program
         if (!first) return 0;
 
         ApplicationConfiguration.Initialize();
+        // Never show the .NET crash dialog: log and keep running.
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) => TrayApp.LogStatic("ERROR (unhandled): " + e.Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) => { TrayApp.LogStatic("ERROR (task): " + e.Exception); e.SetObserved(); };
         Application.Run(new TrayApp());
         return 0;
     }

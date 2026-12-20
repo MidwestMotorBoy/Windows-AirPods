@@ -53,22 +53,36 @@ public sealed class TrayApp : ApplicationContext
         menu.Items.Add(_snooze);
         _snooze.Click += (_, _) => ToggleSnooze();
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Open settings", null, (_, _) => Open(AppSettings.FilePath));
+        menu.Items.Add("Settings...", null, (_, _) => ShowSettings());
+        menu.Items.Add("Run diagnostics", null, (_, _) => RunDiagnostics());
         menu.Items.Add("Open log", null, (_, _) => Open(AppSettings.LogPath));
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
 
         _icon = new NotifyIcon { Icon = SystemIcons.Application, Text = "AirBridge", ContextMenuStrip = menu, Visible = true };
         _icon.BalloonTipClicked += (_, _) => { _balloonClick?.Invoke(); _balloonClick = null; };
+        _icon.DoubleClick += (_, _) => ShowSettings();
 
         _buds.Raw += Log;
-        _buds.Start();
-        _ = _media.StartAsync();
+        try { _buds.Start(); }
+        catch (Exception e) { LogError("Bluetooth scanning", e); }
+        _media.StartAsync().ContinueWith(t => LogError("Media sessions", t.Exception!), TaskContinuationOptions.OnlyOnFaulted);
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
         Log("Started");
     }
 
+    /// <summary>One failing Windows API must never take the app down: log it, show it in the menu, keep going.</summary>
     private void Tick()
+    {
+        try { TickCore(); }
+        catch (Exception e)
+        {
+            LogError("Tick", e);
+            _status.Text = "Problem: " + e.Message + " (see log)";
+        }
+    }
+
+    private void TickCore()
     {
         var now = DateTimeOffset.Now;
 
@@ -97,6 +111,16 @@ public sealed class TrayApp : ApplicationContext
     }
 
     private async Task Perform(EngineAction action)
+    {
+        try { await PerformCore(action); }
+        catch (Exception e)
+        {
+            _busy = false;
+            LogError(action.Kind.ToString(), e);
+        }
+    }
+
+    private async Task PerformCore(EngineAction action)
     {
         Log($"{action.Kind}: {action.Reason}");
         switch (action.Kind)
@@ -213,11 +237,51 @@ public sealed class TrayApp : ApplicationContext
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
     }
 
+    private SettingsForm? _settingsForm;
+
+    private void ShowSettings()
+    {
+        if (_settingsForm is { IsDisposed: false })
+        {
+            _settingsForm.Activate();
+            return;
+        }
+        _settingsForm = new SettingsForm(_settings);
+        _settingsForm.Saved += () => Log("Settings saved");
+        _settingsForm.Show();
+    }
+
+    private void RunDiagnostics()
+    {
+        var path = Path.Combine(AppSettings.Folder, "diagnostics.txt");
+        SelfTest.Run(path, _settings);
+        Open(path);
+    }
+
+    private readonly Dictionary<string, DateTime> _lastErrorLogged = new();
+
+    private void LogError(string where, Exception e)
+    {
+        var key = where + e.GetType().Name + e.Message;
+        if (_lastErrorLogged.TryGetValue(key, out var last) && DateTime.Now - last < TimeSpan.FromMinutes(5)) return;
+        _lastErrorLogged[key] = DateTime.Now;
+        Log($"ERROR in {where}: {e}");
+    }
+
     private static readonly object LogLock = new();
+    public static void LogStatic(string line) => Log(line);
+
     private static void Log(string line)
     {
-        lock (LogLock)
-            File.AppendAllText(AppSettings.LogPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {line}{Environment.NewLine}");
+        try
+        {
+            lock (LogLock)
+            {
+                Directory.CreateDirectory(AppSettings.Folder);
+                File.AppendAllText(AppSettings.LogPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {line}{Environment.NewLine}");
+            }
+        }
+        catch { /* logging must never crash the app */ }
     }
 
     protected override void Dispose(bool disposing)

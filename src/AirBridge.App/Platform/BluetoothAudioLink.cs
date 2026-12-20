@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using NAudio.CoreAudioApi;
 
 namespace AirBridge.App.Platform;
 
@@ -10,6 +11,9 @@ namespace AirBridge.App.Platform;
 /// KSPROPERTY_ONESHOT_RECONNECT / KSPROPERTY_ONESHOT_DISCONNECT, which is what the "Connect" button in
 /// Windows Settings does. We reach the filter through the endpoint's device topology and send the property
 /// with IKsControl. (Same technique as the open-source ToothTray utility.)
+///
+/// Device lookup uses NAudio. The few calls NAudio doesn't wrap (Activate IKsControl, KsProperty,
+/// IPolicyConfig) are made as raw COM vtable calls, which avoids .NET's COM cast machinery entirely.
 /// </summary>
 public sealed class BluetoothAudioLink
 {
@@ -18,8 +22,12 @@ public sealed class BluetoothAudioLink
     private const uint KSPROPERTY_ONESHOT_DISCONNECT = 1;
     private const uint KSPROPERTY_TYPE_GET = 0x00000001;
 
-    private const uint DEVICE_STATE_ACTIVE = 0x1;
-    private const uint DEVICE_STATE_UNPLUGGED = 0x8;
+    private static readonly Guid CLSID_MMDeviceEnumerator = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
+    private static readonly Guid IID_IMMDeviceEnumerator = new("A95664D2-9614-4F35-A746-DE8DB63617E6");
+    private static readonly Guid IID_IKsControl = new("28F54685-06FD-11D2-B27A-00A0C9223196");
+    private static readonly Guid CLSID_PolicyConfig = new("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9");
+    private static readonly Guid IID_IPolicyConfig = new("F8679F50-850A-41CF-9C72-430F290290C8");
+    private const uint CLSCTX_ALL = 0x17;
 
     private readonly AppSettings _settings;
 
@@ -28,55 +36,47 @@ public sealed class BluetoothAudioLink
     /// <summary>The AirPods' stereo endpoint, connected or not. Null if no endpoint matches the configured name.</summary>
     public Endpoint? Find()
     {
-        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
-        try
+        using var enumerator = new MMDeviceEnumerator();
+        Endpoint? best = null;
+        foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active | DeviceState.Unplugged))
         {
-            Marshal.ThrowExceptionForHR(enumerator.EnumAudioEndpoints(EDataFlow.eRender, DEVICE_STATE_ACTIVE | DEVICE_STATE_UNPLUGGED, out var collection));
-            collection.GetCount(out uint count);
-            Endpoint? best = null;
-            for (uint i = 0; i < count; i++)
-            {
-                collection.Item(i, out var device);
-                device.GetId(out string id);
-                device.GetState(out uint state);
-                string name = FriendlyName(device);
-                if (!name.Contains(_settings.DeviceNameContains, StringComparison.OrdinalIgnoreCase)) continue;
+            string name;
+            try { name = device.FriendlyName; }
+            catch { continue; } // some virtual devices have no readable name; skip them
 
-                // AirPods expose "Headphones" (stereo, A2DP) and "Headset" (hands-free, for calls). Prefer stereo.
-                var ep = new Endpoint(id, name, state == DEVICE_STATE_ACTIVE);
-                if (best is null || name.Contains("Headphones", StringComparison.OrdinalIgnoreCase)) best = ep;
-            }
-            return best;
+            if (!name.Contains(_settings.DeviceNameContains, StringComparison.OrdinalIgnoreCase)) continue;
+
+            // AirPods expose "Headphones" (stereo, A2DP) and "Headset" (hands-free, for calls). Prefer stereo.
+            var ep = new Endpoint(device.ID, name, device.State == DeviceState.Active);
+            if (best is null || name.Contains("Headphones", StringComparison.OrdinalIgnoreCase)) best = ep;
         }
-        finally { Marshal.ReleaseComObject(enumerator); }
+        return best;
+    }
+
+    /// <summary>Names of all playback devices, for the settings window and diagnostics.</summary>
+    public static List<string> AllOutputNames()
+    {
+        using var enumerator = new MMDeviceEnumerator();
+        var names = new List<string>();
+        foreach (var d in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active | DeviceState.Unplugged))
+        {
+            try { names.Add(d.FriendlyName); } catch { }
+        }
+        return names;
     }
 
     public bool Connect(Endpoint ep) => Send(ep, KSPROPERTY_ONESHOT_RECONNECT);
     public bool Disconnect(Endpoint ep) => Send(ep, KSPROPERTY_ONESHOT_DISCONNECT);
 
     /// <summary>Make the AirPods the default output for media and calls once connected.</summary>
-    public void MakeDefault(Endpoint ep)
-    {
-        var policy = (IPolicyConfig)new PolicyConfigComObject();
-        try
-        {
-            foreach (var role in new[] { ERole.eConsole, ERole.eMultimedia, ERole.eCommunications })
-                policy.SetDefaultEndpoint(ep.Id, role);
-        }
-        finally { Marshal.ReleaseComObject(policy); }
-    }
+    public void MakeDefault(Endpoint ep) => SetDefaultEndpoint(ep.Id);
 
     /// <summary>Id of the default microphone right now, or null if there is none.</summary>
     public string? DefaultMicrophoneId()
     {
-        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
-        try
-        {
-            if (enumerator.GetDefaultAudioEndpoint(EDataFlow.eCapture, ERole.eCommunications, out var device) != 0) return null;
-            device.GetId(out string id);
-            return id;
-        }
-        finally { Marshal.ReleaseComObject(enumerator); }
+        using var enumerator = new MMDeviceEnumerator();
+        if (!enumerator.HasDefaultAudioEndpoint(DataFlow.Capture, Role.Communications)) return null;
+        return enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications).ID;
     }
 
     /// <summary>
@@ -84,168 +84,106 @@ public sealed class BluetoothAudioLink
     /// mic (Discord idling in a channel, a browser tab) flips the AirPods into hands-free mode and music drops
     /// to phone-call quality. Keeping the PC's own mic avoids that. Apps can still pick the AirPods mic.
     /// </summary>
-    public void SetDefaultMicrophone(string id)
-    {
-        var policy = (IPolicyConfig)new PolicyConfigComObject();
-        try
-        {
-            foreach (var role in new[] { ERole.eConsole, ERole.eMultimedia, ERole.eCommunications })
-                policy.SetDefaultEndpoint(id, role);
-        }
-        finally { Marshal.ReleaseComObject(policy); }
-    }
+    public void SetDefaultMicrophone(string id) => SetDefaultEndpoint(id);
 
     private static bool Send(Endpoint ep, uint property)
     {
-        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+        // Endpoint -> its topology -> the connector it plugs into -> the KS filter device behind it.
+        string filterId;
+        using (var enumerator = new MMDeviceEnumerator())
+        {
+            var device = enumerator.GetDevice(ep.Id);
+            filterId = device.DeviceTopology.GetConnector(0).ConnectedToDeviceId;
+        }
+
+        IntPtr enumPtr = IntPtr.Zero, filterDevice = IntPtr.Zero, ks = IntPtr.Zero;
         try
         {
-            Marshal.ThrowExceptionForHR(enumerator.GetDevice(ep.Id, out var endpoint));
-
-            // Endpoint -> its topology -> the connector it plugs into -> the KS filter device behind it.
-            var iidTopology = typeof(IDeviceTopology).GUID;
-            Marshal.ThrowExceptionForHR(endpoint.Activate(ref iidTopology, CLSCTX_ALL, IntPtr.Zero, out var topoObj));
-            var topology = (IDeviceTopology)topoObj;
-            Marshal.ThrowExceptionForHR(topology.GetConnector(0, out var connector));
-            Marshal.ThrowExceptionForHR(connector.GetDeviceIdConnectedTo(out string filterId));
-
-            Marshal.ThrowExceptionForHR(enumerator.GetDevice(filterId, out var filterDevice));
-            var iidKs = typeof(IKsControl).GUID;
-            Marshal.ThrowExceptionForHR(filterDevice.Activate(ref iidKs, CLSCTX_ALL, IntPtr.Zero, out var ksObj));
-            var ks = (IKsControl)ksObj;
+            Check(CoCreateInstance(CLSID_MMDeviceEnumerator, IntPtr.Zero, CLSCTX_ALL, IID_IMMDeviceEnumerator, out enumPtr), "Create device enumerator");
+            Check(RawCom.GetDevice(enumPtr, filterId, out filterDevice), "Open Bluetooth audio filter");
+            Check(RawCom.Activate(filterDevice, IID_IKsControl, CLSCTX_ALL, out ks), "Get IKsControl");
 
             var prop = new KSPROPERTY { Set = KSPROPSETID_BtAudio, Id = property, Flags = KSPROPERTY_TYPE_GET };
-            int hr = ks.KsProperty(ref prop, (uint)Marshal.SizeOf<KSPROPERTY>(), IntPtr.Zero, 0, out _);
+            int hr = RawCom.KsProperty(ks, ref prop);
             return hr >= 0;
         }
-        catch (COMException)
+        finally
         {
-            return false;
+            RawCom.Release(ks);
+            RawCom.Release(filterDevice);
+            RawCom.Release(enumPtr);
         }
-        finally { Marshal.ReleaseComObject(enumerator); }
     }
 
-    private static string FriendlyName(IMMDevice device)
+    private static void SetDefaultEndpoint(string id)
     {
-        if (device.OpenPropertyStore(0 /* STGM_READ */, out var store) != 0) return "";
-        var key = new PROPERTYKEY { fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), pid = 14 }; // PKEY_Device_FriendlyName
-        if (store.GetValue(ref key, out var value) != 0) return "";
-        try { return value.vt == 31 /* VT_LPWSTR */ ? Marshal.PtrToStringUni(value.pointerValue) ?? "" : ""; }
-        finally { PropVariantClear(ref value); }
+        Check(CoCreateInstance(CLSID_PolicyConfig, IntPtr.Zero, CLSCTX_ALL, IID_IPolicyConfig, out var policy), "Create PolicyConfig");
+        try
+        {
+            for (int role = 0; role < 3; role++) // console, multimedia, communications
+                Check(RawCom.SetDefaultEndpoint(policy, id, role), "Set default device");
+        }
+        finally { RawCom.Release(policy); }
+    }
+
+    private static void Check(int hr, string step)
+    {
+        if (hr < 0) throw new COMException($"{step} failed (0x{hr:X8})", hr);
     }
 
     public sealed record Endpoint(string Id, string Name, bool Connected);
 
-    // ------------------------------------------------------------------ COM interop
-
-    private const uint CLSCTX_ALL = 0x17;
-
-    private enum EDataFlow { eRender, eCapture, eAll }
-    private enum ERole { eConsole, eMultimedia, eCommunications }
-
     [StructLayout(LayoutKind.Sequential)]
-    private struct KSPROPERTY { public Guid Set; public uint Id; public uint Flags; }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct PROPERTYKEY { public Guid fmtid; public uint pid; }
-
-    [StructLayout(LayoutKind.Explicit)]
-    private struct PROPVARIANT
-    {
-        [FieldOffset(0)] public ushort vt;
-        [FieldOffset(8)] public IntPtr pointerValue;
-        [FieldOffset(16)] private IntPtr _pad; // PROPVARIANT is 24 bytes on x64
-    }
+    internal struct KSPROPERTY { public Guid Set; public uint Id; public uint Flags; }
 
     [DllImport("ole32.dll")]
-    private static extern int PropVariantClear(ref PROPVARIANT pvar);
+    private static extern int CoCreateInstance(in Guid clsid, IntPtr outer, uint context, in Guid iid, out IntPtr obj);
 
-    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-    private class MMDeviceEnumeratorComObject { }
-
-    [ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")]
-    private class PolicyConfigComObject { }
-
-    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMMDeviceEnumerator
+    /// <summary>Direct vtable calls. Slot numbers count IUnknown's three methods first.</summary>
+    private static unsafe class RawCom
     {
-        [PreserveSig] int EnumAudioEndpoints(EDataFlow dataFlow, uint stateMask, out IMMDeviceCollection devices);
-        [PreserveSig] int GetDefaultAudioEndpoint(EDataFlow dataFlow, ERole role, out IMMDevice device);
-        [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
-        [PreserveSig] int RegisterEndpointNotificationCallback(IntPtr client);
-        [PreserveSig] int UnregisterEndpointNotificationCallback(IntPtr client);
-    }
+        private static IntPtr Slot(IntPtr obj, int i) => (*(IntPtr**)obj)[i];
 
-    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMMDeviceCollection
-    {
-        [PreserveSig] int GetCount(out uint count);
-        [PreserveSig] int Item(uint index, out IMMDevice device);
-    }
+        public static void Release(IntPtr obj)
+        {
+            if (obj != IntPtr.Zero)
+                ((delegate* unmanaged[Stdcall]<IntPtr, uint>)Slot(obj, 2))(obj);
+        }
 
-    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMMDevice
-    {
-        [PreserveSig] int Activate(ref Guid iid, uint clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
-        [PreserveSig] int OpenPropertyStore(uint stgmAccess, out IPropertyStore properties);
-        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
-        [PreserveSig] int GetState(out uint state);
-    }
+        // IMMDeviceEnumerator: 3 EnumAudioEndpoints, 4 GetDefaultAudioEndpoint, 5 GetDevice
+        public static int GetDevice(IntPtr enumerator, string id, out IntPtr device)
+        {
+            IntPtr result;
+            int hr;
+            fixed (char* p = id)
+                hr = ((delegate* unmanaged[Stdcall]<IntPtr, char*, IntPtr*, int>)Slot(enumerator, 5))(enumerator, p, &result);
+            device = result;
+            return hr;
+        }
 
-    [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IPropertyStore
-    {
-        [PreserveSig] int GetCount(out uint count);
-        [PreserveSig] int GetAt(uint index, out PROPERTYKEY key);
-        [PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT value);
-        [PreserveSig] int SetValue(ref PROPERTYKEY key, ref PROPVARIANT value);
-        [PreserveSig] int Commit();
-    }
+        // IMMDevice: 3 Activate
+        public static int Activate(IntPtr device, Guid iid, uint context, out IntPtr iface)
+        {
+            IntPtr result;
+            int hr = ((delegate* unmanaged[Stdcall]<IntPtr, Guid*, uint, IntPtr, IntPtr*, int>)Slot(device, 3))(device, &iid, context, IntPtr.Zero, &result);
+            iface = result;
+            return hr;
+        }
 
-    [ComImport, Guid("2A07407E-6497-4A18-9787-32F79BD0D98F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDeviceTopology
-    {
-        [PreserveSig] int GetConnectorCount(out uint count);
-        [PreserveSig] int GetConnector(uint index, out IConnector connector);
-        // Remaining methods (GetSubunitCount, GetSubunit, GetPartById, GetDeviceId, GetSignalPath) are unused.
-    }
+        // IKsControl: 3 KsProperty
+        public static int KsProperty(IntPtr ks, ref KSPROPERTY prop)
+        {
+            uint returned;
+            fixed (KSPROPERTY* p = &prop)
+                return ((delegate* unmanaged[Stdcall]<IntPtr, KSPROPERTY*, uint, void*, uint, uint*, int>)Slot(ks, 3))(
+                    ks, p, (uint)sizeof(KSPROPERTY), null, 0, &returned);
+        }
 
-    [ComImport, Guid("9c2c4058-23f5-41de-877a-df3af236a09e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IConnector
-    {
-        [PreserveSig] int GetType(out int type);
-        [PreserveSig] int GetDataFlow(out int flow);
-        [PreserveSig] int ConnectTo(IConnector other);
-        [PreserveSig] int Disconnect();
-        [PreserveSig] int IsConnected([MarshalAs(UnmanagedType.Bool)] out bool connected);
-        [PreserveSig] int GetConnectedTo(out IConnector other);
-        [PreserveSig] int GetConnectorIdConnectedTo([MarshalAs(UnmanagedType.LPWStr)] out string id);
-        [PreserveSig] int GetDeviceIdConnectedTo([MarshalAs(UnmanagedType.LPWStr)] out string id);
-    }
-
-    [ComImport, Guid("28F54685-06FD-11D2-B27A-00A0C9223196"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IKsControl
-    {
-        [PreserveSig] int KsProperty(ref KSPROPERTY property, uint propertyLength, IntPtr data, uint dataLength, out uint bytesReturned);
-        [PreserveSig] int KsMethod(IntPtr method, uint methodLength, IntPtr data, uint dataLength, out uint bytesReturned);
-        [PreserveSig] int KsEvent(IntPtr evt, uint eventLength, IntPtr data, uint dataLength, out uint bytesReturned);
-    }
-
-    /// <summary>Undocumented but long-stable interface used by every "switch default audio device" tool.</summary>
-    [ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IPolicyConfig
-    {
-        [PreserveSig] int GetMixFormat(IntPtr a, IntPtr b);
-        [PreserveSig] int GetDeviceFormat(IntPtr a, int b, IntPtr c);
-        [PreserveSig] int ResetDeviceFormat(IntPtr a);
-        [PreserveSig] int SetDeviceFormat(IntPtr a, IntPtr b, IntPtr c);
-        [PreserveSig] int GetProcessingPeriod(IntPtr a, int b, IntPtr c, IntPtr d);
-        [PreserveSig] int SetProcessingPeriod(IntPtr a, IntPtr b);
-        [PreserveSig] int GetShareMode(IntPtr a, IntPtr b);
-        [PreserveSig] int SetShareMode(IntPtr a, IntPtr b);
-        [PreserveSig] int GetPropertyValue(IntPtr a, int b, IntPtr c, IntPtr d);
-        [PreserveSig] int SetPropertyValue(IntPtr a, int b, IntPtr c, IntPtr d);
-        [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string deviceId, ERole role);
-        [PreserveSig] int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string deviceId, int visible);
+        // IPolicyConfig: 3..12 format/period/share/property methods, 13 SetDefaultEndpoint
+        public static int SetDefaultEndpoint(IntPtr policy, string id, int role)
+        {
+            fixed (char* p = id)
+                return ((delegate* unmanaged[Stdcall]<IntPtr, char*, int, int>)Slot(policy, 13))(policy, p, role);
+        }
     }
 }
