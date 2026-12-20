@@ -6,7 +6,9 @@ namespace AirBridge.Core;
 /// Codes from the furiousMAC continuity research (github.com/furiousMAC/continuity, messages/nearby_info.md):
 ///   0x03 idle, 0x05 audio playing while screen locked, 0x07 active user (screen on),
 ///   0x09 screen on with video playing, 0x0B recent interaction, 0x0D driving, 0x0E phone or FaceTime call.
-/// The research predates current iOS versions, so AirBridge logs these codes for calibration.
+/// Current iOS (calibrated on an iPhone, Dec 2026) no longer uses 0x05/0x09 for playback. Instead the last byte
+/// of the message carries a flag, 0x10, that is set while media plays (screen on or locked) and clears on pause.
+/// Both signals are accepted.
 /// </summary>
 public static class NearbyInfo
 {
@@ -32,6 +34,30 @@ public static class NearbyInfo
             i += 2 + len;
         }
         return "";
+    }
+
+    public const byte TrailerPlayingFlag = 0x10;
+
+    /// <summary>Is the phone playing media or on a call, per this message?</summary>
+    public static bool TryGetPlaying(ReadOnlySpan<byte> data, out bool playing)
+    {
+        playing = false;
+        int i = 0;
+        while (i + 2 <= data.Length)
+        {
+            byte type = data[i];
+            int len = data[i + 1];
+            if (i + 2 + len > data.Length) return false;
+            if (type == Type && len >= 1)
+            {
+                int action = data[i + 2] & 0x0F;
+                bool trailerFlag = len >= 3 && (data[i + 1 + len] & TrailerPlayingFlag) != 0;
+                playing = IsPlaying(action) || trailerFlag;
+                return true;
+            }
+            i += 2 + len;
+        }
+        return false;
     }
 
     /// <summary>Finds a Nearby Info message in Apple manufacturer data (a list of type/length/payload records).</summary>
@@ -67,22 +93,24 @@ public sealed class PhoneActivityTracker
 
     private sealed class State
     {
-        public int Action;
+        public bool Action;
         public DateTimeOffset ActionSince;
         public DateTimeOffset LastSeen;
     }
 
     /// <summary>Returns true when this report changed the device's action code (worth logging).</summary>
-    public bool Report(ulong address, int actionCode, DateTimeOffset now)
+    public bool Report(ulong address, bool playing, DateTimeOffset now)
     {
         if (!_devices.TryGetValue(address, out var s))
         {
-            _devices[address] = new State { Action = actionCode, ActionSince = now, LastSeen = now };
+            // iPhones rotate their Bluetooth address every few minutes. A "new" phone that is already playing is
+            // almost always the same phone under a new address, so it hasn't just *started* playing: date it in the past.
+            _devices[address] = new State { Action = playing, ActionSince = playing ? DateTimeOffset.MinValue : now, LastSeen = now };
             return true;
         }
         s.LastSeen = now;
-        if (s.Action == actionCode) return false;
-        s.Action = actionCode;
+        if (s.Action == playing) return false;
+        s.Action = playing;
         s.ActionSince = now;
         return true;
     }
@@ -95,7 +123,7 @@ public sealed class PhoneActivityTracker
         {
             var s = _devices[key];
             if (now - s.LastSeen > _forget) { _devices.Remove(key); continue; }
-            if (NearbyInfo.IsPlaying(s.Action) && now - s.ActionSince >= _settle && (latest is null || s.ActionSince > latest))
+            if (s.Action && now - s.ActionSince >= _settle && (latest is null || s.ActionSince > latest))
                 latest = s.ActionSince;
         }
         return latest;

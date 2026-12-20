@@ -15,6 +15,18 @@ public class NearbyInfoTests
         Assert.True(NearbyInfo.IsPlaying(code));
     }
 
+    [Theory]
+    // Captured from a real iPhone (auth tag bytes kept as seen).
+    [InlineData("1007771F8A295AFA28", false)] // screen on, nothing playing
+    [InlineData("10077B1F8A295AFA58", true)]  // screen on, music playing
+    [InlineData("1007331F8A295AFA18", true)]  // locked, music playing
+    [InlineData("1007331F8A295AFA28", false)] // locked, paused
+    public void Reads_playing_flag_from_current_ios(string hex, bool playing)
+    {
+        Assert.True(NearbyInfo.TryGetPlaying(Convert.FromHexString(hex), out bool p));
+        Assert.Equal(playing, p);
+    }
+
     [Fact]
     public void Ignores_data_without_nearby_info()
     {
@@ -27,10 +39,19 @@ public class NearbyInfoTests
     {
         var t = new PhoneActivityTracker();
         var now = DateTimeOffset.Now;
-        t.Report(1, 0x07, now);
-        t.Report(1, NearbyInfo.VideoPlaying, now.AddSeconds(1));
+        t.Report(1, false, now);
+        t.Report(1, true, now.AddSeconds(1));
         Assert.Null(t.PlayingSince(now.AddSeconds(1.5)));
         Assert.Equal(now.AddSeconds(1), t.PlayingSince(now.AddSeconds(3)));
         Assert.Null(t.PlayingSince(now.AddSeconds(20)));
+    }
+
+    [Fact]
+    public void Address_rotation_mid_song_is_not_a_new_play()
+    {
+        var t = new PhoneActivityTracker();
+        var now = DateTimeOffset.Now;
+        t.Report(2, true, now); // first seen already playing
+        Assert.Equal(DateTimeOffset.MinValue, t.PlayingSince(now.AddSeconds(3)));
     }
 }

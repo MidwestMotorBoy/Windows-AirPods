@@ -64,12 +64,13 @@ public sealed class BudScanner : IDisposable
                     bool changed;
                     lock (_lock)
                     {
-                        _phones.Report(args.BluetoothAddress, action, DateTimeOffset.Now);
+                        NearbyInfo.TryGetPlaying(bytes, out bool playing);
+                        _phones.Report(args.BluetoothAddress, playing, DateTimeOffset.Now);
                         changed = !_lastPhoneSignature.TryGetValue(args.BluetoothAddress, out var prev) || prev != signature;
                         _lastPhoneSignature[args.BluetoothAddress] = signature;
                     }
                     if (changed)
-                        PhoneActivity?.Invoke($"Apple device {args.BluetoothAddress:X12} rssi={args.RawSignalStrengthInDBm} action=0x{action:X} {(NearbyInfo.IsPlaying(action) ? "(playing)" : "")} data={Convert.ToHexString(bytes)}");
+                        PhoneActivity?.Invoke($"Apple device {args.BluetoothAddress:X12} rssi={args.RawSignalStrengthInDBm} action=0x{action:X} {(NearbyInfo.TryGetPlaying(bytes, out var pl) && pl ? "(playing)" : "")} data={Convert.ToHexString(bytes)}");
                 }
                 continue;
             }
